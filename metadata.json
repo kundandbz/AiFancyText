@@ -1,0 +1,6 @@
+{
+  "name": "AI Fancy Text",
+  "description": "Unicode fancy font generator, AI social bio studio, gaming and Discord styler, symbol library, and offline cached font previews.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

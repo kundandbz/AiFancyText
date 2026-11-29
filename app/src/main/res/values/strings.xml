@@ -1,0 +1,85 @@
+<resources>
+    <string name="app_name">AI Fancy Text</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_fonts">Fonts</string>
+    <string name="nav_ai_bio">AI Bio</string>
+    <string name="nav_gamer_discord">Gamer</string>
+    <string name="nav_symbols">Symbols</string>
+    <string name="nav_saved">Saved</string>
+
+    <!-- Common Actions & Feedback -->
+    <string name="action_copy">Copy</string>
+    <string name="action_share">Share</string>
+    <string name="action_save">Save</string>
+    <string name="action_saved">Saved</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_open_in_fonts">Open in Fonts</string>
+    <string name="copied_snackbar">Copied to clipboard</string>
+    <string name="saved_snackbar">Saved to favorites</string>
+    <string name="removed_snackbar">Removed from favorites</string>
+    <string name="share_chooser_title">Share Fancy Text</string>
+    <string name="status_offline_ready">Offline Cached</string>
+    <string name="status_online">AI Online</string>
+    <string name="status_offline">Offline Mode</string>
+
+    <!-- Fonts & Glitch Screen -->
+    <string name="fonts_title">AI Fancy Text</string>
+    <string name="fonts_subtitle">80+ Unicode styles • Offline ready</string>
+    <string name="fonts_input_placeholder">Type or paste your text…</string>
+    <string name="mode_fonts">Font Styles</string>
+    <string name="mode_glitch">Glitch &amp; Tools</string>
+    <string name="glitch_preview_label">Zalgo Glitch Preview</string>
+    <string name="glitch_up_label">Upward Chaos</string>
+    <string name="glitch_mid_label">Middle Distortion</string>
+    <string name="glitch_down_label">Downward Drip</string>
+    <string name="repeater_title">Text Repeater &amp; Flip</string>
+
+    <!-- AI Bio Screen -->
+    <string name="ai_bio_title">AI Bio Studio</string>
+    <string name="ai_bio_subtitle">Craft scroll-stopping social bios</string>
+    <string name="ai_bio_keywords_placeholder">Interests, role, or vibe (e.g. photographer, coffee, Tokyo)</string>
+    <string name="ai_bio_generate_btn">Generate with AI</string>
+    <string name="ai_bio_offline_btn">Use Offline Templates</string>
+    <string name="ai_bio_preview_header">Live Profile Preview</string>
+    <string name="ai_bio_emojis_toggle">Emojis &amp; Symbols</string>
+    <string name="ai_bio_fancy_toggle">Fancy Font Accent</string>
+
+    <!-- Gamer & Discord Screen -->
+    <string name="gamer_title">Gamer &amp; Discord</string>
+    <string name="gamer_subtitle">Pro tags, byte checker &amp; server tools</string>
+    <string name="tab_gamer_tags">Gamer Tags</string>
+    <string name="tab_discord_styler">Discord</string>
+    <string name="tab_timestamps">Timestamps</string>
+    <string name="gamer_input_placeholder">Enter gamertag or clan name…</string>
+    <string name="gamer_ai_ideas">AI Alias Ideas</string>
+    <string name="gamer_vbadge_toggle">V-Badge</string>
+    <string name="discord_channel_placeholder">Channel or role name…</string>
+    <string name="discord_msg_placeholder">Compose styled Discord message…</string>
+
+    <!-- Symbols Screen -->
+    <string name="symbols_title">Symbol Vault</string>
+    <string name="symbols_subtitle">Symbols, dividers, kaomojis &amp; blanks</string>
+    <string name="symbols_search_placeholder">Search symbols or vibes…</string>
+    <string name="tab_symbols_list">Symbols</string>
+    <string name="tab_dividers_list">Dividers</string>
+    <string name="tab_kaomojis_list">Kaomojis</string>
+    <string name="tab_invisible_text">Invisible</string>
+    <string name="combo_mode_label">Combo Tray</string>
+    <string name="combo_placeholder">Tap symbols to craft a custom combo…</string>
+
+    <!-- Saved Screen -->
+    <string name="saved_title">Saved &amp; Cache</string>
+    <string name="saved_subtitle">Favorites, offline previews &amp; history</string>
+    <string name="tab_favorites">Favorites</string>
+    <string name="tab_offline_cache">Offline Cache</string>
+    <string name="tab_history">History</string>
+    <string name="empty_favorites_title">No favorites yet</string>
+    <string name="empty_favorites_body">Star any fancy font, AI bio, gamer tag, or symbol combo to keep it here offline.</string>
+    <string name="empty_history_title">Copy history is empty</string>
+    <string name="empty_history_body">Everything you copy across the studio appears here for 1-tap reuse.</string>
+    <string name="empty_cache_title">No cached previews</string>
+    <string name="empty_cache_body">Type in the Fonts studio to automatically cache previews for offline use.</string>
+</resources>
