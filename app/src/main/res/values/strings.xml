@@ -24,6 +24,10 @@
     <string name="status_offline_ready">Offline Cached</string>
     <string name="status_online">AI Online</string>
     <string name="status_offline">Offline Mode</string>
+    <string name="website_url">https://www.aifancytext.com/</string>
+    <string name="website_display_label">aifancytext.com</string>
+    <string name="visit_website_title">Official Website</string>
+    <string name="visit_website_action">Visit Site</string>
 
     <!-- Fonts & Glitch Screen -->
     <string name="fonts_title">AI Fancy Text</string>

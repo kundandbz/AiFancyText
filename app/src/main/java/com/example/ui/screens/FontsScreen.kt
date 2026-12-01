@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +65,7 @@ import com.example.ui.components.StudioCard
 import com.example.ui.components.StudioHeader
 import com.example.ui.components.StudioSegmentedBar
 import com.example.ui.components.copyTextToClipboard
+import com.example.ui.components.openWebsiteUrl
 import com.example.ui.components.shareFancyText
 import com.example.ui.theme.DeepVioletContainer
 import com.example.ui.theme.ElectricCyan
@@ -89,6 +91,8 @@ fun FontsScreen(
     val haptic = LocalHapticFeedback.current
     val shareTitle = stringResource(R.string.share_chooser_title)
     val copiedMsg = stringResource(R.string.copied_snackbar)
+    val websiteUrl = stringResource(R.string.website_url)
+    val websiteLabel = stringResource(R.string.website_display_label)
 
     fun performCopy(text: String, label: String) {
         copyTextToClipboard(context, label, text)
@@ -102,11 +106,30 @@ fun FontsScreen(
             title = stringResource(R.string.fonts_title),
             subtitle = "${UnicodeFontEngine.allStyles.size} Unicode styles • $totalCached cached offline",
             badge = {
-                StatusPillBadge(
-                    label = if (state.isCurrentPhraseCached) "Offline Cached" else "Caching…",
-                    isAccentCyan = state.isCurrentPhraseCached,
-                    icon = Icons.Rounded.OfflinePin
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusPillBadge(
+                        label = websiteLabel,
+                        isAccentCyan = false,
+                        icon = Icons.Rounded.Language,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable {
+                                if (!openWebsiteUrl(context, websiteUrl)) {
+                                    copyTextToClipboard(context, "Website URL", websiteUrl)
+                                    onShowMessage("Copied $websiteUrl")
+                                }
+                            }
+                            .testTag("fonts_website_badge")
+                    )
+                    StatusPillBadge(
+                        label = if (state.isCurrentPhraseCached) "Cached" else "Saving",
+                        isAccentCyan = state.isCurrentPhraseCached,
+                        icon = Icons.Rounded.OfflinePin
+                    )
+                }
             }
         )
 

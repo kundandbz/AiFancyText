@@ -54,7 +54,9 @@ import com.example.ui.components.StudioCard
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.StudioHeader
 import com.example.ui.components.StudioSegmentedBar
+import com.example.ui.components.WebsiteLinkCard
 import com.example.ui.components.copyTextToClipboard
+import com.example.ui.components.openWebsiteUrl
 import com.example.ui.components.shareFancyText
 import com.example.ui.theme.CrimsonDanger
 import com.example.ui.theme.DeepVioletContainer
@@ -83,6 +85,7 @@ fun SavedScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val shareTitle = stringResource(R.string.share_chooser_title)
+    val websiteUrl = stringResource(R.string.website_url)
 
     fun copyNow(content: String, label: String) {
         copyTextToClipboard(context, label, content)
@@ -103,6 +106,24 @@ fun SavedScreen(
                 )
             }
         )
+
+        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+            WebsiteLinkCard(
+                url = websiteUrl,
+                onOpen = {
+                    if (!openWebsiteUrl(context, websiteUrl)) {
+                        copyNow(websiteUrl, "Website URL")
+                    }
+                },
+                onCopyUrl = {
+                    copyTextToClipboard(context, "Website URL", websiteUrl)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onShowMessage("Copied $websiteUrl")
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
             StudioSegmentedBar(
