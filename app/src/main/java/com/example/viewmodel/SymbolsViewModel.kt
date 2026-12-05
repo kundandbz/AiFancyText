@@ -35,6 +35,18 @@ data class SymbolsUiState(
 ) {
     val invisibleOutput: String
         get() = GlitchAndTextTools.buildInvisibleString(selectedInvisibleOption, invisibleRepeatCount)
+
+    val filteredSymbolGroups: List<com.example.domain.SymbolGroup>
+        get() {
+            val q = searchQuery.trim()
+            return SymbolCatalog.symbolGroups.filter { group ->
+                val groupMatch = selectedSymbolGroupId == "all" || group.id == selectedSymbolGroupId
+                val queryMatch = q.isEmpty() ||
+                    group.title.contains(q, ignoreCase = true) ||
+                    group.items.any { it.contains(q, ignoreCase = true) }
+                groupMatch && queryMatch
+            }
+        }
 }
 
 class SymbolsViewModel(
@@ -79,7 +91,9 @@ class SymbolsViewModel(
             if (state.comboDraft.isEmpty()) state
             else {
                 val count = state.comboDraft.length
-                val lastStart = state.comboDraft.offsetByCodePoints(count, -1)
+                val lastStart = runCatching {
+                    state.comboDraft.offsetByCodePoints(count, -1)
+                }.getOrDefault((count - 1).coerceAtLeast(0))
                 state.copy(comboDraft = state.comboDraft.substring(0, lastStart))
             }
         }
@@ -118,15 +132,5 @@ class SymbolsViewModel(
                 currentlySaved = isSaved
             )
         }
-    }
-
-    fun filteredSymbolGroups() = SymbolCatalog.symbolGroups.filter { group ->
-        val groupMatch = _uiState.value.selectedSymbolGroupId == "all" ||
-            group.id == _uiState.value.selectedSymbolGroupId
-        val q = _uiState.value.searchQuery.trim()
-        val queryMatch = q.isEmpty() ||
-            group.title.contains(q, ignoreCase = true) ||
-            group.items.any { it.contains(q, ignoreCase = true) }
-        groupMatch && queryMatch
     }
 }

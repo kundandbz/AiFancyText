@@ -57,6 +57,9 @@ interface SavedItemDao {
     @Query("DELETE FROM saved_items WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("SELECT COUNT(*) FROM saved_items WHERE content = :content")
+    suspend fun countByContent(content: String): Int
+
     @Query("DELETE FROM saved_items WHERE content = :content")
     suspend fun deleteByContent(content: String)
 }

@@ -6,16 +6,41 @@ import android.net.NetworkCapabilities
 import android.util.Log
 import com.example.domain.UnicodeFontEngine
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "AiContentRepository"
-private const val AI_MODEL_NAME = "gemini-3.8-flash"
-private const val AI_TIMEOUT_MS = 60_000L
+private const val PRIMARY_MODEL_NAME = "gemini-4-hydrogen"
+private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
 
 data class SocialPlatformSpec(
     val id: String,
@@ -90,27 +115,84 @@ class AiContentRepository(
         )
     )
 
-    // Lazy initialization per Firebase AI Logic contract
-    private val bioModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = AI_MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = bioResponseSchema
-                temperature = 0.9f
+    private fun createStructuredModel(
+        modelName: String,
+        level: ThinkingLevel,
+        schema: Schema,
+        temp: Float
+    ): GenerativeModel = Firebase.ai.generativeModel(
+        modelName = modelName,
+        generationConfig = generationConfig {
+            responseMimeType = "application/json"
+            responseSchema = schema
+            temperature = temp
+            maxOutputTokens = 4096
+            thinkingConfig = thinkingConfig {
+                thinkingLevel = level
             }
-        )
+        }
+    )
+
+    // Lazy initialization with primary (gemini-4-hydrogen, LOW) + fallback (gemini-3.5-flash-lite, MINIMAL)
+    private val primaryBioModel by lazy {
+        createStructuredModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW, bioResponseSchema, 0.9f)
+    }
+    private val fallbackBioModel by lazy {
+        createStructuredModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL, bioResponseSchema, 0.9f)
     }
 
-    private val gamerModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = AI_MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = gamerAliasSchema
-                temperature = 0.95f
+    private val primaryGamerModel by lazy {
+        createStructuredModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW, gamerAliasSchema, 0.95f)
+    }
+    private val fallbackGamerModel by lazy {
+        createStructuredModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL, gamerAliasSchema, 0.95f)
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
             }
-        )
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun streamJsonWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        prompt: String
+    ): String {
+        suspend fun collectStream(model: GenerativeModel): String {
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
+            }
+            return buffer.toString()
+        }
+
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { collectStream(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { collectStream(fallback) }
     }
 
     fun isNetworkAvailable(): Boolean {
@@ -153,17 +235,16 @@ class AiContentRepository(
         }
 
         try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                bioModel.generateContent(prompt)
+            val rawJson = streamJsonWithFallback(primaryBioModel, fallbackBioModel, prompt)
+            if (rawJson.isBlank()) {
+                throw IllegalStateException("AI returned an empty response.")
             }
-            val rawJson = response.text
-                ?: throw IllegalStateException("AI returned an empty response.")
             val root = JSONObject(rawJson)
             val arr = root.getJSONArray("bios")
             val result = mutableListOf<GeneratedBioItem>()
             for (i in 0 until arr.length()) {
                 val item = arr.getJSONObject(i)
-                val bio = item.getString("bioText").trim().take(platform.charLimit)
+                val bio = UnicodeFontEngine.takeCodePoints(item.getString("bioText").trim(), platform.charLimit)
                 if (bio.isNotBlank()) {
                     result.add(
                         GeneratedBioItem(
@@ -179,6 +260,9 @@ class AiContentRepository(
                 throw IllegalStateException("No bio variations were returned.")
             }
             return result
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Live AI bio generation timed out after fallback", e)
+            throw e
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -241,7 +325,7 @@ class AiContentRepository(
         )
 
         return candidates.map { item ->
-            item.copy(bioText = item.bioText.take(platform.charLimit))
+            item.copy(bioText = UnicodeFontEngine.takeCodePoints(item.bioText, platform.charLimit))
         }
     }
 
@@ -261,11 +345,10 @@ class AiContentRepository(
         }
 
         try {
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                gamerModel.generateContent(prompt)
+            val rawJson = streamJsonWithFallback(primaryGamerModel, fallbackGamerModel, prompt)
+            if (rawJson.isBlank()) {
+                throw IllegalStateException("AI returned an empty response.")
             }
-            val rawJson = response.text
-                ?: throw IllegalStateException("AI returned an empty response.")
             val root = JSONObject(rawJson)
             val arr = root.getJSONArray("aliases")
             val result = mutableListOf<AiGamerAliasItem>()
@@ -286,6 +369,9 @@ class AiContentRepository(
                 throw IllegalStateException("No gamer aliases returned.")
             }
             return result
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Live AI gamer alias generation timed out after fallback", e)
+            throw e
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

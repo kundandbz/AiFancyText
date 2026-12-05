@@ -7,7 +7,7 @@ import com.example.data.ai.AiContentRepository
 import com.example.data.local.StudioDatabase
 import com.example.data.repository.StudioRepository
 
-class StudioAppContainer(context: Context) {
+class StudioAppContainer private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val database: StudioDatabase = StudioDatabase.getInstance(appContext)
 
@@ -18,6 +18,17 @@ class StudioAppContainer(context: Context) {
     )
 
     val aiContentRepository: AiContentRepository = AiContentRepository(appContext)
+
+    companion object {
+        @Volatile
+        private var instance: StudioAppContainer? = null
+
+        fun getInstance(context: Context): StudioAppContainer {
+            return instance ?: synchronized(this) {
+                instance ?: StudioAppContainer(context.applicationContext).also { instance = it }
+            }
+        }
+    }
 }
 
 class StudioViewModelFactory(

@@ -58,9 +58,12 @@ object GlitchAndTextTools {
         val source = text.ifBlank { "GLITCH MODE" }
         val rng = Random(seed)
         val sb = StringBuilder(source.length * (1 + upLevel + midLevel + downLevel))
-        for (ch in source) {
-            sb.append(ch)
-            if (!ch.isWhitespace()) {
+        var i = 0
+        while (i < source.length) {
+            val cp = source.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            sb.append(source, i, i + charCount)
+            if (!Character.isWhitespace(cp)) {
                 repeat(upLevel.coerceIn(0, 12)) {
                     sb.append(zalgoUp[rng.nextInt(zalgoUp.size)])
                 }
@@ -71,6 +74,7 @@ object GlitchAndTextTools {
                     sb.append(zalgoDown[rng.nextInt(zalgoDown.size)])
                 }
             }
+            i += charCount
         }
         return sb.toString()
     }
@@ -86,7 +90,8 @@ object GlitchAndTextTools {
         return List(safeCount) { clean }.joinToString(sep)
     }
 
-    fun reverseText(text: String): String = text.ifBlank { "AI Fancy Text" }.reversed()
+    fun reverseText(text: String): String =
+        UnicodeFontEngine.reverseCodePoints(text.ifBlank { "AI Fancy Text" })
 
     fun flipText(text: String): String = UnicodeFontEngine.upsideDown(text.ifBlank { "AI Fancy Text" })
 

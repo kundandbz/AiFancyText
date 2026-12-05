@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.OfflineBolt
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,23 +49,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.DeepCyanContainer
-import com.example.ui.theme.DeepVioletContainer
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ElectricLavender
 import com.example.ui.theme.EmeraldSuccess
-import com.example.ui.theme.NeonViolet
-import com.example.ui.theme.ObsidianCanvas
-import com.example.ui.theme.OnDeepCyan
-import com.example.ui.theme.SoftMagenta
-import com.example.ui.theme.StudioOutline
-import com.example.ui.theme.StudioSurface
-import com.example.ui.theme.StudioSurfaceElevated
+import com.example.ui.theme.LightEmeraldSuccess
 
 fun copyTextToClipboard(context: Context, label: String, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -76,7 +68,9 @@ fun shareFancyText(context: Context, text: String, chooserTitle: String) {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, text)
     }
-    context.startActivity(Intent.createChooser(intent, chooserTitle))
+    runCatching {
+        context.startActivity(Intent.createChooser(intent, chooserTitle))
+    }
 }
 
 fun openWebsiteUrl(context: Context, url: String): Boolean {
@@ -90,15 +84,22 @@ fun openWebsiteUrl(context: Context, url: String): Boolean {
 }
 
 /**
- * Atmospheric subtle top-edge radial violet glow for the Sleek Dark Studio canvas.
+ * Atmospheric radial studio glow adapting seamlessly between Dark Obsidian and Light Pearl modes.
  */
-fun Modifier.studioAtmosphere(): Modifier = this.drawBehind {
-    drawRect(color = ObsidianCanvas)
+fun Modifier.studioAtmosphere(
+    colorScheme: ColorScheme,
+    isDarkTheme: Boolean
+): Modifier = this.drawBehind {
+    drawRect(color = colorScheme.background)
+    val primaryGlowAlpha = if (isDarkTheme) 0.16f else 0.10f
+    val secondaryGlowAlpha = if (isDarkTheme) 0.04f else 0.05f
+    val tertiaryGlowAlpha = if (isDarkTheme) 0.08f else 0.06f
+
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                NeonViolet.copy(alpha = 0.16f),
-                ElectricCyan.copy(alpha = 0.04f),
+                colorScheme.primary.copy(alpha = primaryGlowAlpha),
+                colorScheme.secondary.copy(alpha = secondaryGlowAlpha),
                 Color.Transparent
             ),
             center = Offset(size.width * 0.85f, size.height * 0.04f),
@@ -110,7 +111,7 @@ fun Modifier.studioAtmosphere(): Modifier = this.drawBehind {
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                SoftMagenta.copy(alpha = 0.08f),
+                colorScheme.tertiary.copy(alpha = tertiaryGlowAlpha),
                 Color.Transparent
             ),
             center = Offset(size.width * 0.12f, size.height * 0.18f),
@@ -166,9 +167,10 @@ fun StatusPillBadge(
     icon: ImageVector = Icons.Rounded.OfflineBolt,
     modifier: Modifier = Modifier
 ) {
-    val containerColor = if (isAccentCyan) DeepCyanContainer else DeepVioletContainer
-    val contentColor = if (isAccentCyan) OnDeepCyan else ElectricLavender
-    val borderColor = if (isAccentCyan) ElectricCyan.copy(alpha = 0.45f) else NeonViolet.copy(alpha = 0.5f)
+    val scheme = MaterialTheme.colorScheme
+    val containerColor = if (isAccentCyan) scheme.secondaryContainer else scheme.primaryContainer
+    val contentColor = if (isAccentCyan) scheme.onSecondaryContainer else scheme.onPrimaryContainer
+    val borderColor = if (isAccentCyan) scheme.secondary.copy(alpha = 0.45f) else scheme.primary.copy(alpha = 0.45f)
 
     Surface(
         modifier = modifier,
@@ -205,8 +207,9 @@ fun StudioCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val borderColor = if (highlighted) NeonViolet.copy(alpha = 0.75f) else StudioOutline
-    val containerColor = if (highlighted) StudioSurfaceElevated else StudioSurface
+    val scheme = MaterialTheme.colorScheme
+    val borderColor = if (highlighted) scheme.primary.copy(alpha = 0.72f) else scheme.outline
+    val containerColor = if (highlighted) scheme.surfaceVariant else scheme.surface
 
     Surface(
         modifier = modifier
@@ -234,11 +237,12 @@ fun <T> StudioSegmentedBar(
     testTagPrefix: String,
     modifier: Modifier = Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = StudioSurface,
-        border = BorderStroke(1.dp, StudioOutline)
+        color = scheme.surface,
+        border = BorderStroke(1.dp, scheme.outline)
     ) {
         Row(
             modifier = Modifier
@@ -249,13 +253,12 @@ fun <T> StudioSegmentedBar(
             items.forEach { (key, label) ->
                 val isSelected = key == selected
                 val bgColor by animateColorAsState(
-                    targetValue = if (isSelected) NeonViolet else Color.Transparent,
+                    targetValue = if (isSelected) scheme.primary else Color.Transparent,
                     animationSpec = spring(),
                     label = "segmentBg"
                 )
                 val textColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    targetValue = if (isSelected) scheme.onPrimary else scheme.onSurfaceVariant,
                     animationSpec = spring(),
                     label = "segmentText"
                 )
@@ -292,6 +295,7 @@ fun StudioActionIconRow(
     onToggleSave: () -> Unit,
     tagPrefix: String
 ) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -305,7 +309,7 @@ fun StudioActionIconRow(
             Icon(
                 imageVector = if (isSaved) Icons.Rounded.Star else Icons.Outlined.StarBorder,
                 contentDescription = if (isSaved) "Remove favorite" else "Save favorite",
-                tint = if (isSaved) SoftMagenta else MaterialTheme.colorScheme.onSurfaceVariant
+                tint = if (isSaved) scheme.tertiary else scheme.onSurfaceVariant
             )
         }
         IconButton(
@@ -317,7 +321,7 @@ fun StudioActionIconRow(
             Icon(
                 imageVector = Icons.Outlined.Share,
                 contentDescription = "Share styled text",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = scheme.onSurfaceVariant
             )
         }
         IconButton(
@@ -329,7 +333,7 @@ fun StudioActionIconRow(
             Icon(
                 imageVector = Icons.Outlined.ContentCopy,
                 contentDescription = "Copy styled text",
-                tint = ElectricCyan
+                tint = scheme.secondary
             )
         }
     }
@@ -344,6 +348,7 @@ fun StudioEmptyState(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -353,15 +358,15 @@ fun StudioEmptyState(
     ) {
         Surface(
             shape = CircleShape,
-            color = DeepVioletContainer,
-            border = BorderStroke(1.dp, NeonViolet.copy(alpha = 0.5f)),
+            color = scheme.primaryContainer,
+            border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.5f)),
             modifier = Modifier.size(68.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = ElectricLavender,
+                    tint = scheme.onPrimaryContainer,
                     modifier = Modifier.size(32.dp)
                 )
             }
@@ -370,19 +375,19 @@ fun StudioEmptyState(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground
+            color = scheme.onBackground
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = body,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = scheme.onSurfaceVariant
         )
         if (actionLabel != null && onAction != null) {
             Spacer(modifier = Modifier.height(18.dp))
             Surface(
                 shape = CircleShape,
-                color = NeonViolet,
+                color = scheme.primary,
                 modifier = Modifier
                     .clip(CircleShape)
                     .clickable(onClick = onAction)
@@ -391,7 +396,7 @@ fun StudioEmptyState(
                 Text(
                     text = actionLabel,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = scheme.onPrimary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
                 )
             }
@@ -417,10 +422,12 @@ fun CompactMetricChip(
     label: String,
     isPositive: Boolean = true
 ) {
-    val accent = if (isPositive) EmeraldSuccess else MaterialTheme.colorScheme.error
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val positiveColor = if (isDark) EmeraldSuccess else LightEmeraldSuccess
+    val accent = if (isPositive) positiveColor else MaterialTheme.colorScheme.error
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = accent.copy(alpha = 0.14f),
+        color = accent.copy(alpha = if (isDark) 0.14f else 0.12f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
     ) {
         Text(
@@ -439,6 +446,7 @@ fun WebsiteLinkCard(
     onCopyUrl: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     StudioCard(
         onClick = onOpen,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -455,15 +463,15 @@ fun WebsiteLinkCard(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = DeepVioletContainer,
-                    border = BorderStroke(1.dp, NeonViolet.copy(alpha = 0.55f)),
+                    color = scheme.primaryContainer,
+                    border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.45f)),
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Language,
                             contentDescription = null,
-                            tint = ElectricCyan,
+                            tint = scheme.secondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -473,12 +481,12 @@ fun WebsiteLinkCard(
                     Text(
                         text = "Official Website",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ElectricLavender
+                        color = scheme.primary
                     )
                     Text(
                         text = url,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = ElectricCyan,
+                        color = scheme.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -494,7 +502,7 @@ fun WebsiteLinkCard(
                     Icon(
                         imageVector = Icons.Outlined.ContentCopy,
                         contentDescription = "Copy website URL",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = scheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -507,7 +515,7 @@ fun WebsiteLinkCard(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                         contentDescription = "Open $url",
-                        tint = ElectricCyan,
+                        tint = scheme.secondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }

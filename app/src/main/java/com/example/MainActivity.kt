@@ -43,6 +43,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,9 +66,9 @@ import com.example.ui.screens.GamerDiscordScreen
 import com.example.ui.screens.SavedScreen
 import com.example.ui.screens.SymbolsScreen
 import com.example.ui.theme.AiFancyTextTheme
-import com.example.ui.theme.DeepVioletContainer
-import com.example.ui.theme.ElectricLavender
-import com.example.ui.theme.StudioSurface
+import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.ThemePreferences
+import com.example.ui.theme.isDarkThemeForMode
 import com.example.viewmodel.AiBioViewModel
 import com.example.viewmodel.FontsViewModel
 import com.example.viewmodel.GamerDiscordViewModel
@@ -122,24 +123,48 @@ class MainActivity : ComponentActivity() {
         // STEP 1: Configure Firebase App Check with launch intent before Compose UI or ViewModels.
         configureAppCheck(this, intent)
 
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-        )
-
-        val container = StudioAppContainer(applicationContext)
+        val container = StudioAppContainer.getInstance(applicationContext)
         val viewModelFactory = StudioViewModelFactory(container)
+        val initialThemeMode = ThemePreferences.load(applicationContext)
 
         setContent {
-            AiFancyTextTheme {
-                AiFancyTextApp(viewModelFactory = viewModelFactory)
+            var themeMode by rememberSaveable { mutableStateOf(initialThemeMode) }
+            val isDarkTheme = isDarkThemeForMode(themeMode)
+
+            LaunchedEffect(isDarkTheme) {
+                val barStyle = if (isDarkTheme) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
+            }
+
+            AiFancyTextTheme(darkTheme = isDarkTheme) {
+                AiFancyTextApp(
+                    viewModelFactory = viewModelFactory,
+                    themeMode = themeMode,
+                    isDarkTheme = isDarkTheme,
+                    onThemeModeChange = { newMode ->
+                        themeMode = newMode
+                        ThemePreferences.save(applicationContext, newMode)
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun AiFancyTextApp(viewModelFactory: StudioViewModelFactory) {
+fun AiFancyTextApp(
+    viewModelFactory: StudioViewModelFactory,
+    themeMode: ThemeMode,
+    isDarkTheme: Boolean,
+    onThemeModeChange: (ThemeMode) -> Unit
+) {
     val fontsViewModel: FontsViewModel = viewModel(factory = viewModelFactory)
     val aiBioViewModel: AiBioViewModel = viewModel(factory = viewModelFactory)
     val gamerDiscordViewModel: GamerDiscordViewModel = viewModel(factory = viewModelFactory)
@@ -149,6 +174,7 @@ fun AiFancyTextApp(viewModelFactory: StudioViewModelFactory) {
     var currentDestination by rememberSaveable { mutableStateOf(StudioDestination.FONTS) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
 
     fun showMessage(msg: String) {
         scope.launch {
@@ -168,7 +194,7 @@ fun AiFancyTextApp(viewModelFactory: StudioViewModelFactory) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .studioAtmosphere()
+            .studioAtmosphere(scheme, isDarkTheme)
     ) {
         val useNavRail = maxWidth >= 600.dp
 
@@ -184,7 +210,7 @@ fun AiFancyTextApp(viewModelFactory: StudioViewModelFactory) {
                         .padding(innerPadding)
                 ) {
                     NavigationRail(
-                        containerColor = StudioSurface,
+                        containerColor = scheme.surface,
                         modifier = Modifier
                             .fillMaxHeight()
                             .statusBarsPadding()
@@ -203,11 +229,11 @@ fun AiFancyTextApp(viewModelFactory: StudioViewModelFactory) {
                                 },
                                 label = { Text(label, maxLines = 1) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = ElectricLavender,
-                                    selectedTextColor = ElectricLavender,
-                                    indicatorColor = DeepVioletContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    selectedIconColor = scheme.onPrimaryContainer,
+                                    selectedTextColor = scheme.primary,
+                                    indicatorColor = scheme.primaryContainer,
+                                    unselectedIconColor = scheme.onSurfaceVariant,
+                                    unselectedTextColor = scheme.onSurfaceVariant
                                 ),
                                 modifier = Modifier.testTag(dest.routeTag)
                             )
@@ -228,6 +254,9 @@ fun AiFancyTextApp(viewModelFactory: StudioViewModelFactory) {
                             gamerDiscordViewModel = gamerDiscordViewModel,
                             symbolsViewModel = symbolsViewModel,
                             savedViewModel = savedViewModel,
+                            themeMode = themeMode,
+                            isDarkTheme = isDarkTheme,
+                            onThemeModeChange = onThemeModeChange,
                             onOpenCachedPhrase = { phrase ->
                                 fontsViewModel.loadCachedPhraseFromRoom(phrase)
                                 currentDestination = StudioDestination.FONTS
@@ -248,7 +277,7 @@ fun AiFancyTextApp(viewModelFactory: StudioViewModelFactory) {
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
                     NavigationBar(
-                        containerColor = StudioSurface,
+                        containerColor = scheme.surface,
                         windowInsets = WindowInsets.navigationBars
                     ) {
                         StudioDestination.entries.forEach { dest ->
@@ -265,11 +294,11 @@ fun AiFancyTextApp(viewModelFactory: StudioViewModelFactory) {
                                 },
                                 label = { Text(label, maxLines = 1) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = ElectricLavender,
-                                    selectedTextColor = ElectricLavender,
-                                    indicatorColor = DeepVioletContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    selectedIconColor = scheme.onPrimaryContainer,
+                                    selectedTextColor = scheme.primary,
+                                    indicatorColor = scheme.primaryContainer,
+                                    unselectedIconColor = scheme.onSurfaceVariant,
+                                    unselectedTextColor = scheme.onSurfaceVariant
                                 ),
                                 modifier = Modifier.testTag(dest.routeTag)
                             )
@@ -290,6 +319,9 @@ fun AiFancyTextApp(viewModelFactory: StudioViewModelFactory) {
                         gamerDiscordViewModel = gamerDiscordViewModel,
                         symbolsViewModel = symbolsViewModel,
                         savedViewModel = savedViewModel,
+                        themeMode = themeMode,
+                        isDarkTheme = isDarkTheme,
+                        onThemeModeChange = onThemeModeChange,
                         onOpenCachedPhrase = { phrase ->
                             fontsViewModel.loadCachedPhraseFromRoom(phrase)
                             currentDestination = StudioDestination.FONTS
@@ -312,6 +344,9 @@ private fun StudioDestinationContent(
     gamerDiscordViewModel: GamerDiscordViewModel,
     symbolsViewModel: SymbolsViewModel,
     savedViewModel: SavedViewModel,
+    themeMode: ThemeMode,
+    isDarkTheme: Boolean,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onOpenCachedPhrase: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -324,6 +359,10 @@ private fun StudioDestinationContent(
         when (tab) {
             StudioDestination.FONTS -> FontsScreen(
                 viewModel = fontsViewModel,
+                isDarkTheme = isDarkTheme,
+                onToggleLightDark = {
+                    onThemeModeChange(if (isDarkTheme) ThemeMode.LIGHT else ThemeMode.DARK)
+                },
                 onShowMessage = onShowMessage
             )
             StudioDestination.AI_BIO -> AiBioScreen(
@@ -340,6 +379,8 @@ private fun StudioDestinationContent(
             )
             StudioDestination.SAVED -> SavedScreen(
                 viewModel = savedViewModel,
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
                 onOpenPhraseInFonts = onOpenCachedPhrase,
                 onShowMessage = onShowMessage
             )

@@ -13,10 +13,22 @@ enum class FontCategory(val label: String) {
     EFFECTS("Effects")
 }
 
+/**
+ * Communicates cross-device glyph rendering safety to prevent "tofu box" (□□) issues
+ * and broken profile search/screen-reader rendering.
+ */
+enum class CompatibilityTier(val label: String, val isSafeDefault: Boolean) {
+    UNIVERSAL("Universal Safe", true),
+    SOCIAL_SAFE("Social Safe", true),
+    DECORATIVE("Decorative", false),
+    EXPERIMENTAL("May Clip", false)
+}
+
 data class FontStyleDefinition(
     val id: String,
     val name: String,
     val category: FontCategory,
+    val compatibility: CompatibilityTier = CompatibilityTier.SOCIAL_SAFE,
     val transform: (String) -> String
 )
 
@@ -24,6 +36,7 @@ data class RenderedFontStyle(
     val id: String,
     val name: String,
     val category: FontCategory,
+    val compatibility: CompatibilityTier,
     val rendered: String
 )
 
@@ -71,7 +84,6 @@ object UnicodeFontEngine {
         TextDecorator("lightning", "Bolt", "⚡ ", " ⚡")
     )
 
-    // Helper for contiguous Mathematical Alphanumeric Symbols (handles BMP exceptions properly)
     private fun mapMath(
         input: String,
         upperStart: Int,
@@ -130,47 +142,136 @@ object UnicodeFontEngine {
         return sb.toString()
     }
 
+    /**
+     * Returns the true Unicode code-point length so supplementary characters
+     * (fancy Unicode alphabets and emojis) are counted as 1 character instead of 2 UTF-16 chars.
+     */
+    fun codePointLength(text: String): Int = text.codePointCount(0, text.length)
+
+    /**
+     * Safely truncates [text] to at most [maxCodePoints] Unicode code points without ever
+     * slicing a UTF-16 surrogate pair in half.
+     */
+    fun takeCodePoints(text: String, maxCodePoints: Int): String {
+        if (maxCodePoints <= 0 || text.isEmpty()) return ""
+        val total = text.codePointCount(0, text.length)
+        if (total <= maxCodePoints) return text
+        val endIndex = text.offsetByCodePoints(0, maxCodePoints)
+        return text.substring(0, endIndex)
+    }
+
+    /** Splits a string into individual Unicode code points preserving surrogate pairs. */
+    fun codePointStrings(text: String): List<String> {
+        if (text.isEmpty()) return emptyList()
+        val result = ArrayList<String>(text.codePointCount(0, text.length))
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            result.add(text.substring(i, i + charCount))
+            i += charCount
+        }
+        return result
+    }
+
+    /** Reverses a string by Unicode code points without corrupting surrogate pairs. */
+    fun reverseCodePoints(text: String): String {
+        val cps = codePointStrings(text)
+        return cps.asReversed().joinToString("")
+    }
+
+    /**
+     * Converts common styled mathematical/small-caps Unicode letters back to plain ASCII
+     * so users can seamlessly re-style an already-styled line (e.g. Caption Opening Hook).
+     */
+    fun toPlainAscii(text: String): String {
+        if (text.isEmpty()) return text
+        val sb = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val mapped = reverseMathOrSmallCapsChar(cp)
+            if (mapped != null) {
+                sb.append(mapped)
+            } else {
+                sb.append(text, i, i + charCount)
+            }
+            i += charCount
+        }
+        return sb.toString()
+    }
+
+    private fun reverseMathOrSmallCapsChar(cp: Int): Char? {
+        return when (cp) {
+            // Bold Sans, Sans Italic, Bold Script, Bold Serif, Italic Serif, Bold Italic, Mono, Fraktur, Double Struck
+            in 0x1D5D4..0x1D5ED -> ('A' + (cp - 0x1D5D4))
+            in 0x1D5EE..0x1D607 -> ('a' + (cp - 0x1D5EE))
+            in 0x1D7EC..0x1D7F5 -> ('0' + (cp - 0x1D7EC))
+            in 0x1D608..0x1D621 -> ('A' + (cp - 0x1D608))
+            in 0x1D622..0x1D63B -> ('a' + (cp - 0x1D622))
+            in 0x1D4D0..0x1D4E9 -> ('A' + (cp - 0x1D4D0))
+            in 0x1D4EA..0x1D503 -> ('a' + (cp - 0x1D4EA))
+            in 0x1D400..0x1D419 -> ('A' + (cp - 0x1D400))
+            in 0x1D41A..0x1D433 -> ('a' + (cp - 0x1D41A))
+            in 0x1D434..0x1D44D -> ('A' + (cp - 0x1D434))
+            in 0x1D44E..0x1D467 -> ('a' + (cp - 0x1D44E))
+            in 0x1D468..0x1D481 -> ('A' + (cp - 0x1D468))
+            in 0x1D482..0x1D49B -> ('a' + (cp - 0x1D482))
+            in 0x1D5A0..0x1D5B9 -> ('A' + (cp - 0x1D5A0))
+            in 0x1D5BA..0x1D5D3 -> ('a' + (cp - 0x1D5BA))
+            in 0x1D63C..0x1D655 -> ('A' + (cp - 0x1D63C))
+            in 0x1D656..0x1D66F -> ('a' + (cp - 0x1D656))
+            0x210E -> 'h'
+            else -> smallCapsReverseMap[String(Character.toChars(cp))]
+        }
+    }
+
     private fun addCombining(input: String, combiningMark: String): String {
         val sb = StringBuilder(input.length * 3)
-        for (ch in input) {
-            sb.append(ch)
-            if (!ch.isWhitespace()) {
+        var i = 0
+        while (i < input.length) {
+            val cp = input.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            sb.append(input, i, i + charCount)
+            if (!Character.isWhitespace(cp)) {
                 sb.append(combiningMark)
             }
+            i += charCount
         }
         return sb.toString()
     }
 
     private fun interleave(input: String, separator: String): String {
         if (input.isEmpty()) return input
-        return input.toCharArray().joinToString(separator)
+        return codePointStrings(input).joinToString(separator)
     }
 
-    // Standard Mathematical Script exceptions in Unicode
     private val scriptUpperEx = mapOf(
         'B' to 0x212C, 'E' to 0x2130, 'F' to 0x2131, 'H' to 0x210B,
         'I' to 0x2110, 'L' to 0x2112, 'M' to 0x2133, 'R' to 0x211B
     )
     private val scriptLowerEx = mapOf('e' to 0x212F, 'g' to 0x210A, 'o' to 0x2134)
 
-    // Mathematical Fraktur exceptions
     private val frakturUpperEx = mapOf(
         'C' to 0x212D, 'H' to 0x210C, 'I' to 0x2111, 'R' to 0x211C, 'Z' to 0x2128
     )
 
-    // Mathematical Double-Struck exceptions
     private val doubleStruckUpperEx = mapOf(
         'C' to 0x2102, 'H' to 0x210D, 'N' to 0x2115, 'P' to 0x2119,
         'Q' to 0x211A, 'R' to 0x211D, 'Z' to 0x2124
     )
 
-    // Italic lower 'h' exception
     private val italicLowerEx = mapOf('h' to 0x210E)
 
     private val smallCapsLower = listOf(
         "ᴀ", "ʙ", "ᴄ", "ᴅ", "ᴇ", "ғ", "ɢ", "ʜ", "ɪ", "ᴊ", "ᴋ", "ʟ", "ᴍ",
         "ɴ", "ᴏ", "ᴘ", "ǫ", "ʀ", "s", "ᴛ", "ᴜ", "ᴠ", "ᴡ", "x", "ʏ", "ᴢ"
     )
+    private val smallCapsReverseMap: Map<String, Char> = smallCapsLower
+        .mapIndexed { idx, sym -> sym to ('a' + idx) }
+        .filter { (sym, ch) -> sym != ch.toString() }
+        .toMap()
 
     private val superscriptLower = listOf(
         "ᵃ", "ᵇ", "ᶜ", "ᵈ", "ᵉ", "ᶠ", "ᵍ", "ʰ", "ⁱ", "ʲ", "ᵏ", "ˡ", "ᵐ",
@@ -197,6 +298,7 @@ object UnicodeFontEngine {
 
     private val squareLetters = (0x1F130..0x1F149).map { String(Character.toChars(it)) }
     private val filledSquareLetters = (0x1F170..0x1F189).map { String(Character.toChars(it)) }
+    private val regionalIndicators = (0x1F1E6..0x1F1FF).map { String(Character.toChars(it)) + "\u200B" }
     private val parenLower = (0x249C..0x24B5).map { String(Character.toChars(it)) }
     private val parenDigits = listOf("0", "⑴", "⑵", "⑶", "⑷", "⑸", "⑹", "⑺", "⑻", "⑼")
 
@@ -270,7 +372,8 @@ object UnicodeFontEngine {
         'W' to "W", 'X' to "X", 'Y' to "Y", 'Z' to "Z"
     )
 
-    // Core transforms reused in both standalone styles and signature framed presets
+    // Core transforms
+    fun cleanSpaced(s: String) = interleave(s.lowercase(), " ")
     fun boldScript(s: String) = mapMath(s, 0x1D4D0, 0x1D4EA)
     fun royalScript(s: String) = mapMath(s, 0x1D49C, 0x1D4B6, null, scriptUpperEx, scriptLowerEx)
     fun gothicFraktur(s: String) = mapMath(s, 0x1D504, 0x1D51E, null, frakturUpperEx)
@@ -291,6 +394,7 @@ object UnicodeFontEngine {
     fun darkBubbleStyle(s: String) = mapArray(s, darkBubble, darkBubble, darkBubbleDigits)
     fun squareStyle(s: String) = mapArray(s, squareLetters, squareLetters)
     fun filledSquareStyle(s: String) = mapArray(s, filledSquareLetters, filledSquareLetters)
+    fun emojiBlocks(s: String) = mapArray(s, regionalIndicators, regionalIndicators)
     fun parenthesized(s: String) = mapArray(s, parenLower, parenLower, parenDigits)
     fun fullwidth(s: String) = mapArray(s, fullwidthUpper, fullwidthLower, fullwidthDigits)
     fun aesthetic(s: String) = mapArray(s, aestheticUpper, aestheticLower)
@@ -300,115 +404,121 @@ object UnicodeFontEngine {
     fun mangaBrush(s: String) = mapArray(s, mangaUpper, mangaUpper)
     fun currencyStyle(s: String) = mapArray(s, currencyUpper, currencyUpper)
     fun cyberStyle(s: String) = mapArray(s, cyberUpper, cyberUpper)
-    fun upsideDown(s: String) = mapLookup(s.reversed(), upsideDownTable)
-    fun mirrored(s: String) = mapLookup(s.reversed(), mirrorTable)
+    fun upsideDown(s: String) = codePointStrings(s).asReversed().joinToString("") { cpStr ->
+        if (cpStr.length == 1) upsideDownTable[cpStr[0]] ?: cpStr else cpStr
+    }
+    fun mirrored(s: String) = codePointStrings(s).asReversed().joinToString("") { cpStr ->
+        if (cpStr.length == 1) mirrorTable[cpStr[0]] ?: cpStr else cpStr
+    }
 
     val allStyles: List<FontStyleDefinition> = listOf(
-        // Cursive & Script (10)
-        FontStyleDefinition("bold_script", "Bold Cursive", FontCategory.CURSIVE, ::boldScript),
-        FontStyleDefinition("royal_script", "Royal Script", FontCategory.CURSIVE, ::royalScript),
-        FontStyleDefinition("kawaii_script", "Kawaii Soft", FontCategory.CURSIVE, ::kawaiiScript),
-        FontStyleDefinition("italic_serif", "Editorial Italic", FontCategory.CURSIVE, ::italicSerif),
-        FontStyleDefinition("bold_italic", "Bold Italic", FontCategory.CURSIVE, ::boldItalicSerif),
-        FontStyleDefinition("sans_italic", "Sleek Italic", FontCategory.CURSIVE, ::sansItalic),
-        FontStyleDefinition("sans_bold_italic", "Impact Italic", FontCategory.CURSIVE, ::sansBoldItalic),
-        FontStyleDefinition("script_sparkle", "Sparkle Script", FontCategory.CURSIVE) { "✧ ${boldScript(it)} ✧" },
-        FontStyleDefinition("script_heart", "Coquette Cursive", FontCategory.CURSIVE) { "୨୧ ${royalScript(it)} ୨୧" },
-        FontStyleDefinition("script_butterfly", "Butterfly Script", FontCategory.CURSIVE) { "ʚ ${boldScript(it)} ɞ" },
+        // Cursive & Script
+        FontStyleDefinition("bold_script", "Bold Cursive", FontCategory.CURSIVE, CompatibilityTier.SOCIAL_SAFE, ::boldScript),
+        FontStyleDefinition("royal_script", "Royal Script", FontCategory.CURSIVE, CompatibilityTier.SOCIAL_SAFE, ::royalScript),
+        FontStyleDefinition("kawaii_script", "Kawaii Soft", FontCategory.CURSIVE, CompatibilityTier.DECORATIVE, ::kawaiiScript),
+        FontStyleDefinition("italic_serif", "Editorial Italic", FontCategory.CURSIVE, CompatibilityTier.UNIVERSAL, ::italicSerif),
+        FontStyleDefinition("bold_italic", "Bold Italic", FontCategory.CURSIVE, CompatibilityTier.UNIVERSAL, ::boldItalicSerif),
+        FontStyleDefinition("sans_italic", "Sleek Italic", FontCategory.CURSIVE, CompatibilityTier.UNIVERSAL, ::sansItalic),
+        FontStyleDefinition("sans_bold_italic", "Impact Italic", FontCategory.CURSIVE, CompatibilityTier.UNIVERSAL, ::sansBoldItalic),
+        FontStyleDefinition("script_sparkle", "Sparkle Script", FontCategory.CURSIVE, CompatibilityTier.SOCIAL_SAFE) { "✧ ${boldScript(it)} ✧" },
+        FontStyleDefinition("script_heart", "Coquette Cursive", FontCategory.CURSIVE, CompatibilityTier.DECORATIVE) { "୨୧ ${royalScript(it)} ୨୧" },
+        FontStyleDefinition("script_butterfly", "Butterfly Script", FontCategory.CURSIVE, CompatibilityTier.DECORATIVE) { "ʚ ${boldScript(it)} ɞ" },
 
-        // Gothic & Medieval (8)
-        FontStyleDefinition("bold_fraktur", "Bold Gothic", FontCategory.GOTHIC, ::boldFraktur),
-        FontStyleDefinition("gothic_fraktur", "Classic Fraktur", FontCategory.GOTHIC, ::gothicFraktur),
-        FontStyleDefinition("elder_runes", "Nordic Runes", FontCategory.GOTHIC, ::elderRunes),
-        FontStyleDefinition("gothic_cross", "Dark Cathedral", FontCategory.GOTHIC) { "✞ ${boldFraktur(it)} ✞" },
-        FontStyleDefinition("gothic_crown", "Gothic Crown", FontCategory.GOTHIC) { "♛ ${gothicFraktur(it)} ♛" },
-        FontStyleDefinition("gothic_bat", "Vampire Wings", FontCategory.GOTHIC) { "꧁༺ ${boldFraktur(it)} ༻꧂" },
-        FontStyleDefinition("gothic_rose", "Midnight Rose", FontCategory.GOTHIC) { "🥀 ${gothicFraktur(it)} 🥀" },
-        FontStyleDefinition("gothic_blade", "Phantom Gothic", FontCategory.GOTHIC) { "† ${boldFraktur(it)} †" },
+        // Gothic & Medieval
+        FontStyleDefinition("bold_fraktur", "Bold Gothic", FontCategory.GOTHIC, CompatibilityTier.SOCIAL_SAFE, ::boldFraktur),
+        FontStyleDefinition("gothic_fraktur", "Classic Fraktur", FontCategory.GOTHIC, CompatibilityTier.SOCIAL_SAFE, ::gothicFraktur),
+        FontStyleDefinition("elder_runes", "Nordic Runes", FontCategory.GOTHIC, CompatibilityTier.DECORATIVE, ::elderRunes),
+        FontStyleDefinition("gothic_cross", "Dark Cathedral", FontCategory.GOTHIC, CompatibilityTier.SOCIAL_SAFE) { "✞ ${boldFraktur(it)} ✞" },
+        FontStyleDefinition("gothic_crown", "Gothic Crown", FontCategory.GOTHIC, CompatibilityTier.SOCIAL_SAFE) { "♛ ${gothicFraktur(it)} ♛" },
+        FontStyleDefinition("gothic_bat", "Vampire Wings", FontCategory.GOTHIC, CompatibilityTier.DECORATIVE) { "꧁༺ ${boldFraktur(it)} ༻꧂" },
+        FontStyleDefinition("gothic_rose", "Midnight Rose", FontCategory.GOTHIC, CompatibilityTier.SOCIAL_SAFE) { "🥀 ${gothicFraktur(it)} 🥀" },
+        FontStyleDefinition("gothic_blade", "Phantom Gothic", FontCategory.GOTHIC, CompatibilityTier.SOCIAL_SAFE) { "† ${boldFraktur(it)} †" },
 
-        // Bold & Display (10)
-        FontStyleDefinition("bold_serif", "Bold Serif", FontCategory.BOLD, ::boldSerif),
-        FontStyleDefinition("sans_bold", "Bold Sans", FontCategory.BOLD, ::sansBold),
-        FontStyleDefinition("double_struck", "Double Struck", FontCategory.BOLD, ::doubleStruck),
-        FontStyleDefinition("sans_clean", "Clean Sans", FontCategory.BOLD, ::sansRegular),
-        FontStyleDefinition("monospace", "Mono Terminal", FontCategory.BOLD, ::monospace),
-        FontStyleDefinition("currency", "Crypto Cash", FontCategory.BOLD, ::currencyStyle),
-        FontStyleDefinition("bold_spaced", "Bold Spaced", FontCategory.BOLD) { interleave(sansBold(it), " ") },
-        FontStyleDefinition("double_spaced", "Double Spaced", FontCategory.BOLD) { interleave(doubleStruck(it), " ") },
-        FontStyleDefinition("mono_code", "Code Bracket", FontCategory.BOLD) { "</ ${monospace(it)} >" },
-        FontStyleDefinition("bold_pill", "Bold Pill", FontCategory.BOLD) { "【${sansBold(it)}】" },
+        // Bold & Display
+        FontStyleDefinition("bold_serif", "Bold Serif", FontCategory.BOLD, CompatibilityTier.UNIVERSAL, ::boldSerif),
+        FontStyleDefinition("sans_bold", "Bold Sans", FontCategory.BOLD, CompatibilityTier.UNIVERSAL, ::sansBold),
+        FontStyleDefinition("double_struck", "Double Struck", FontCategory.BOLD, CompatibilityTier.SOCIAL_SAFE, ::doubleStruck),
+        FontStyleDefinition("sans_clean", "Clean Sans", FontCategory.BOLD, CompatibilityTier.UNIVERSAL, ::sansRegular),
+        FontStyleDefinition("monospace", "Mono Terminal", FontCategory.BOLD, CompatibilityTier.UNIVERSAL, ::monospace),
+        FontStyleDefinition("currency", "Crypto Cash", FontCategory.BOLD, CompatibilityTier.DECORATIVE, ::currencyStyle),
+        FontStyleDefinition("bold_spaced", "Bold Spaced", FontCategory.BOLD, CompatibilityTier.UNIVERSAL) { interleave(sansBold(it), " ") },
+        FontStyleDefinition("double_spaced", "Double Spaced", FontCategory.BOLD, CompatibilityTier.SOCIAL_SAFE) { interleave(doubleStruck(it), " ") },
+        FontStyleDefinition("mono_code", "Code Bracket", FontCategory.BOLD, CompatibilityTier.UNIVERSAL) { "</ ${monospace(it)} >" },
+        FontStyleDefinition("bold_pill", "Bold Pill", FontCategory.BOLD, CompatibilityTier.UNIVERSAL) { "【${sansBold(it)}】" },
 
-        // Bubble & Boxed (10)
-        FontStyleDefinition("bubble", "Bubble Circled", FontCategory.BUBBLE, ::bubble),
-        FontStyleDefinition("dark_bubble", "Dark Bubble", FontCategory.BUBBLE, ::darkBubbleStyle),
-        FontStyleDefinition("square", "Square Outline", FontCategory.BUBBLE, ::squareStyle),
-        FontStyleDefinition("filled_square", "Filled Square", FontCategory.BUBBLE, ::filledSquareStyle),
-        FontStyleDefinition("parenthesized", "Parenthesized", FontCategory.BUBBLE, ::parenthesized),
-        FontStyleDefinition("boxed_brackets", "Bracketed", FontCategory.BUBBLE) { it.map { c -> if (c == ' ') " " else "[$c]" }.joinToString("") },
-        FontStyleDefinition("curly_boxed", "Curly Nodes", FontCategory.BUBBLE) { it.map { c -> if (c == ' ') " " else "{$c}" }.joinToString("") },
-        FontStyleDefinition("diamond_bubble", "Diamond Bubble", FontCategory.BUBBLE) { "◈ ${bubble(it)} ◈" },
-        FontStyleDefinition("dark_bubble_frame", "Orbital Dark", FontCategory.BUBBLE) { "✦ ${darkBubbleStyle(it)} ✦" },
-        FontStyleDefinition("square_neon", "Cyber Blocks", FontCategory.BUBBLE) { "◢ ${filledSquareStyle(it)} ◣" },
+        // Bubble, Boxed & Emoji Blocks
+        FontStyleDefinition("bubble", "Bubble Circled", FontCategory.BUBBLE, CompatibilityTier.UNIVERSAL, ::bubble),
+        FontStyleDefinition("dark_bubble", "Dark Bubble", FontCategory.BUBBLE, CompatibilityTier.SOCIAL_SAFE, ::darkBubbleStyle),
+        FontStyleDefinition("square", "Square Outline", FontCategory.BUBBLE, CompatibilityTier.SOCIAL_SAFE, ::squareStyle),
+        FontStyleDefinition("filled_square", "Filled Square", FontCategory.BUBBLE, CompatibilityTier.SOCIAL_SAFE, ::filledSquareStyle),
+        FontStyleDefinition("emoji_blocks", "Blue Emoji Blocks", FontCategory.BUBBLE, CompatibilityTier.UNIVERSAL, ::emojiBlocks),
+        FontStyleDefinition("parenthesized", "Parenthesized", FontCategory.BUBBLE, CompatibilityTier.UNIVERSAL, ::parenthesized),
+        FontStyleDefinition("boxed_brackets", "Bracketed", FontCategory.BUBBLE, CompatibilityTier.UNIVERSAL) { codePointStrings(it).joinToString("") { c -> if (c == " ") " " else "[$c]" } },
+        FontStyleDefinition("curly_boxed", "Curly Nodes", FontCategory.BUBBLE, CompatibilityTier.UNIVERSAL) { codePointStrings(it).joinToString("") { c -> if (c == " ") " " else "{$c}" } },
+        FontStyleDefinition("diamond_bubble", "Diamond Bubble", FontCategory.BUBBLE, CompatibilityTier.SOCIAL_SAFE) { "◈ ${bubble(it)} ◈" },
+        FontStyleDefinition("dark_bubble_frame", "Orbital Dark", FontCategory.BUBBLE, CompatibilityTier.SOCIAL_SAFE) { "✦ ${darkBubbleStyle(it)} ✦" },
+        FontStyleDefinition("square_neon", "Cyber Blocks", FontCategory.BUBBLE, CompatibilityTier.SOCIAL_SAFE) { "◢ ${filledSquareStyle(it)} ◣" },
 
-        // Aesthetic & Vaporwave (12)
-        FontStyleDefinition("fullwidth", "Vaporwave Wide", FontCategory.AESTHETIC, ::fullwidth),
-        FontStyleDefinition("vapor_spaced", "Aesthetic Air", FontCategory.AESTHETIC) { interleave(fullwidth(it), " ") },
-        FontStyleDefinition("aesthetic_mix", "Aesthetic Soft", FontCategory.AESTHETIC, ::aesthetic),
-        FontStyleDefinition("greek_vibe", "Olympus Greek", FontCategory.AESTHETIC, ::greekVibe),
-        FontStyleDefinition("manga_brush", "Manga Brush", FontCategory.AESTHETIC, ::mangaBrush),
-        FontStyleDefinition("dot_spaced", "Dot Matrix", FontCategory.AESTHETIC) { interleave(smallCaps(it), "·") },
-        FontStyleDefinition("star_spaced", "Starlight Chain", FontCategory.AESTHETIC) { interleave(smallCaps(it), "✦") },
-        FontStyleDefinition("flower_vibe", "Blossom Aura", FontCategory.AESTHETIC) { "✿ ${aesthetic(it)} ✿" },
-        FontStyleDefinition("moon_aesthetic", "Lunar Mist", FontCategory.AESTHETIC) { "☾ ⋆*･ﾟ:⋆*･ﾟ ${smallCaps(it)} ﾟ･*⋆:ﾟ･*⋆ ☽" },
-        FontStyleDefinition("cloud_soft", "Cloud Nine", FontCategory.AESTHETIC) { "☁︎ ${kawaiiScript(it)} ☁︎" },
-        FontStyleDefinition("wave_aesthetic", "Ocean Wave", FontCategory.AESTHETIC) { "〰 ${fullwidth(it)} 〰" },
-        FontStyleDefinition("spark_dots", "Stardust", FontCategory.AESTHETIC) { "˚₊· ͟͟͞͞➳❥ ${sansItalic(it)}" },
+        // Aesthetic & Vaporwave
+        FontStyleDefinition("clean_spaced", "Clean Pro Spaced", FontCategory.AESTHETIC, CompatibilityTier.UNIVERSAL, ::cleanSpaced),
+        FontStyleDefinition("fullwidth", "Vaporwave Wide", FontCategory.AESTHETIC, CompatibilityTier.UNIVERSAL, ::fullwidth),
+        FontStyleDefinition("vapor_spaced", "Aesthetic Air", FontCategory.AESTHETIC, CompatibilityTier.UNIVERSAL) { interleave(fullwidth(it), " ") },
+        FontStyleDefinition("aesthetic_mix", "Aesthetic Soft", FontCategory.AESTHETIC, CompatibilityTier.DECORATIVE, ::aesthetic),
+        FontStyleDefinition("greek_vibe", "Olympus Greek", FontCategory.AESTHETIC, CompatibilityTier.DECORATIVE, ::greekVibe),
+        FontStyleDefinition("manga_brush", "Manga Brush", FontCategory.AESTHETIC, CompatibilityTier.DECORATIVE, ::mangaBrush),
+        FontStyleDefinition("dot_spaced", "Dot Matrix", FontCategory.AESTHETIC, CompatibilityTier.UNIVERSAL) { interleave(smallCaps(it), "·") },
+        FontStyleDefinition("star_spaced", "Starlight Chain", FontCategory.AESTHETIC, CompatibilityTier.UNIVERSAL) { interleave(smallCaps(it), "✦") },
+        FontStyleDefinition("flower_vibe", "Blossom Aura", FontCategory.AESTHETIC, CompatibilityTier.DECORATIVE) { "✿ ${aesthetic(it)} ✿" },
+        FontStyleDefinition("moon_aesthetic", "Lunar Mist", FontCategory.AESTHETIC, CompatibilityTier.DECORATIVE) { "☾ ⋆*･ﾟ:⋆*･ﾟ ${smallCaps(it)} ﾟ･*⋆:ﾟ･*⋆ ☽" },
+        FontStyleDefinition("cloud_soft", "Cloud Nine", FontCategory.AESTHETIC, CompatibilityTier.DECORATIVE) { "☁︎ ${kawaiiScript(it)} ☁︎" },
+        FontStyleDefinition("wave_aesthetic", "Ocean Wave", FontCategory.AESTHETIC, CompatibilityTier.UNIVERSAL) { "〰 ${fullwidth(it)} 〰" },
+        FontStyleDefinition("spark_dots", "Stardust", FontCategory.AESTHETIC, CompatibilityTier.EXPERIMENTAL) { "˚₊· ͟͟͞͞➳❥ ${sansItalic(it)}" },
 
-        // Gaming & Esports (10)
-        FontStyleDefinition("cyber_gamer", "Cyber Esports", FontCategory.GAMING, ::cyberStyle),
-        FontStyleDefinition("pro_wings", "Legend Wings", FontCategory.GAMING) { "꧁༒☬${boldSerif(it)}☬༒꧂" },
-        FontStyleDefinition("sniper_scope", "Sniper Tag", FontCategory.GAMING) { "▄︻デ${sansBold(it)}══━一" },
-        FontStyleDefinition("clan_vbadge", "V-Badge Pro", FontCategory.GAMING) { "Ⓥ ${sansBold(it)} ツ" },
-        FontStyleDefinition("katana_gamer", "Katana Clan", FontCategory.GAMING) { "メ ${cyberStyle(it)} メ" },
-        FontStyleDefinition("toxic_fang", "Apex Fangs", FontCategory.GAMING) { "×º°”˜`”°º× ${smallCaps(it)} ×º°”˜`”°º×" },
-        FontStyleDefinition("phoenix_wings", "Phoenix Aura", FontCategory.GAMING) { "『★』${boldFraktur(it)}『★』" },
-        FontStyleDefinition("glitch_gamer", "Neon Glitch Tag", FontCategory.GAMING) { "⚡【${currencyStyle(it)}】⚡" },
-        FontStyleDefinition("jp_gamer", "Ronin Tag", FontCategory.GAMING) { "乡 ${mangaBrush(it)} 乡" },
-        FontStyleDefinition("skull_clan", "Reaper Squad", FontCategory.GAMING) { "☠︎︎ ${boldSerif(it)} ☠︎︎" },
+        // Gaming & Esports
+        FontStyleDefinition("cyber_gamer", "Cyber Esports", FontCategory.GAMING, CompatibilityTier.DECORATIVE, ::cyberStyle),
+        FontStyleDefinition("pro_wings", "Legend Wings", FontCategory.GAMING, CompatibilityTier.DECORATIVE) { "꧁༒☬${boldSerif(it)}☬༒꧂" },
+        FontStyleDefinition("sniper_scope", "Sniper Tag", FontCategory.GAMING, CompatibilityTier.DECORATIVE) { "▄︻デ${sansBold(it)}══━一" },
+        FontStyleDefinition("clan_vbadge", "V-Badge Pro", FontCategory.GAMING, CompatibilityTier.SOCIAL_SAFE) { "Ⓥ ${sansBold(it)} ツ" },
+        FontStyleDefinition("katana_gamer", "Katana Clan", FontCategory.GAMING, CompatibilityTier.SOCIAL_SAFE) { "メ ${cyberStyle(it)} メ" },
+        FontStyleDefinition("toxic_fang", "Apex Fangs", FontCategory.GAMING, CompatibilityTier.DECORATIVE) { "×º°”˜`”°º× ${smallCaps(it)} ×º°”˜`”°º×" },
+        FontStyleDefinition("phoenix_wings", "Phoenix Aura", FontCategory.GAMING, CompatibilityTier.SOCIAL_SAFE) { "『★』${boldFraktur(it)}『★』" },
+        FontStyleDefinition("glitch_gamer", "Neon Glitch Tag", FontCategory.GAMING, CompatibilityTier.DECORATIVE) { "⚡【${currencyStyle(it)}】⚡" },
+        FontStyleDefinition("jp_gamer", "Ronin Tag", FontCategory.GAMING, CompatibilityTier.DECORATIVE) { "乡 ${mangaBrush(it)} 乡" },
+        FontStyleDefinition("skull_clan", "Reaper Squad", FontCategory.GAMING, CompatibilityTier.SOCIAL_SAFE) { "☠︎︎ ${boldSerif(it)} ☠︎︎" },
 
-        // Tiny & Small Caps (6)
-        FontStyleDefinition("small_caps", "Small Caps", FontCategory.TINY, ::smallCaps),
-        FontStyleDefinition("superscript", "Tiny Superscript", FontCategory.TINY, ::tinySuper),
-        FontStyleDefinition("subscript", "Mini Subscript", FontCategory.TINY, ::tinySub),
-        FontStyleDefinition("tiny_spaced", "Micro Spaced", FontCategory.TINY) { interleave(tinySuper(it), " ") },
-        FontStyleDefinition("small_caps_arrows", "Minimal Pointer", FontCategory.TINY) { "↳ ${smallCaps(it)} ↲" },
-        FontStyleDefinition("tiny_spark", "Whisper Tiny", FontCategory.TINY) { "˚ ${tinySuper(it)} ˚" },
+        // Tiny & Small Caps
+        FontStyleDefinition("small_caps", "Small Caps", FontCategory.TINY, CompatibilityTier.UNIVERSAL, ::smallCaps),
+        FontStyleDefinition("superscript", "Tiny Superscript", FontCategory.TINY, CompatibilityTier.SOCIAL_SAFE, ::tinySuper),
+        FontStyleDefinition("subscript", "Mini Subscript", FontCategory.TINY, CompatibilityTier.DECORATIVE, ::tinySub),
+        FontStyleDefinition("tiny_spaced", "Micro Spaced", FontCategory.TINY, CompatibilityTier.SOCIAL_SAFE) { interleave(tinySuper(it), " ") },
+        FontStyleDefinition("small_caps_arrows", "Minimal Pointer", FontCategory.TINY, CompatibilityTier.UNIVERSAL) { "↳ ${smallCaps(it)} ↲" },
+        FontStyleDefinition("tiny_spark", "Whisper Tiny", FontCategory.TINY, CompatibilityTier.SOCIAL_SAFE) { "˚ ${tinySuper(it)} ˚" },
 
-        // Decorative Frames (10)
-        FontStyleDefinition("frame_stars", "Star Banner", FontCategory.FRAMES) { "★彡[ ${sansBold(it)} ]彡★" },
-        FontStyleDefinition("frame_jp", "Japanese Quote", FontCategory.FRAMES) { "『 ${smallCaps(it)} 』" },
-        FontStyleDefinition("frame_corner", "Minimal Corner", FontCategory.FRAMES) { "「 ${sansRegular(it)} 」" },
-        FontStyleDefinition("frame_royal", "Royal Crest", FontCategory.FRAMES) { "༺♡ ${boldScript(it)} ♡༻" },
-        FontStyleDefinition("frame_double", "Double Bar", FontCategory.FRAMES) { "║▌│ ${monospace(it)} │▌║" },
-        FontStyleDefinition("frame_diamond", "Diamond Cut", FontCategory.FRAMES) { "❖═══ ${sansBold(it)} ═══❖" },
-        FontStyleDefinition("frame_ribbon", "Velvet Ribbon", FontCategory.FRAMES) { "⋆｡°✩ ${italicSerif(it)} ✩°｡⋆" },
-        FontStyleDefinition("frame_music", "Audio Wave", FontCategory.FRAMES) { "♫♪.ılılıll ${smallCaps(it)} llılılı.♪♫" },
-        FontStyleDefinition("frame_cyber", "HUD Frame", FontCategory.FRAMES) { "◢◤◢◤ ${cyberStyle(it)} ◥◣◥◣" },
-        FontStyleDefinition("frame_bracket_lux", "Luxury Crest", FontCategory.FRAMES) { "꧁•⊹٭ ${royalScript(it)} ٭⊹•꧂" },
+        // Decorative Frames
+        FontStyleDefinition("frame_stars", "Star Banner", FontCategory.FRAMES, CompatibilityTier.SOCIAL_SAFE) { "★彡[ ${sansBold(it)} ]彡★" },
+        FontStyleDefinition("frame_jp", "Japanese Quote", FontCategory.FRAMES, CompatibilityTier.UNIVERSAL) { "『 ${smallCaps(it)} 』" },
+        FontStyleDefinition("frame_corner", "Minimal Corner", FontCategory.FRAMES, CompatibilityTier.UNIVERSAL) { "「 ${sansRegular(it)} 」" },
+        FontStyleDefinition("frame_royal", "Royal Crest", FontCategory.FRAMES, CompatibilityTier.DECORATIVE) { "༺♡ ${boldScript(it)} ♡༻" },
+        FontStyleDefinition("frame_double", "Double Bar", FontCategory.FRAMES, CompatibilityTier.SOCIAL_SAFE) { "║▌│ ${monospace(it)} │▌║" },
+        FontStyleDefinition("frame_diamond", "Diamond Cut", FontCategory.FRAMES, CompatibilityTier.UNIVERSAL) { "❖═══ ${sansBold(it)} ═══❖" },
+        FontStyleDefinition("frame_ribbon", "Velvet Ribbon", FontCategory.FRAMES, CompatibilityTier.SOCIAL_SAFE) { "⋆｡°✩ ${italicSerif(it)} ✩°｡⋆" },
+        FontStyleDefinition("frame_music", "Audio Wave", FontCategory.FRAMES, CompatibilityTier.SOCIAL_SAFE) { "♫♪.ılılıll ${smallCaps(it)} llılılı.♪♫" },
+        FontStyleDefinition("frame_cyber", "HUD Frame", FontCategory.FRAMES, CompatibilityTier.SOCIAL_SAFE) { "◢◤◢◤ ${cyberStyle(it)} ◥◣◥◣" },
+        FontStyleDefinition("frame_bracket_lux", "Luxury Crest", FontCategory.FRAMES, CompatibilityTier.DECORATIVE) { "꧁•⊹٭ ${royalScript(it)} ٭⊹•꧂" },
 
-        // Effects & Combining Overlays (12)
-        FontStyleDefinition("strikethrough", "Strikethrough", FontCategory.EFFECTS) { addCombining(it, "\u0336") },
-        FontStyleDefinition("slash_through", "Diagonal Slash", FontCategory.EFFECTS) { addCombining(it, "\u0337") },
-        FontStyleDefinition("underline", "Clean Underline", FontCategory.EFFECTS) { addCombining(it, "\u0332") },
-        FontStyleDefinition("double_underline", "Double Underline", FontCategory.EFFECTS) { addCombining(it, "\u0333") },
-        FontStyleDefinition("overline", "Top Overline", FontCategory.EFFECTS) { addCombining(it, "\u0305") },
-        FontStyleDefinition("tilde_wave", "Wave Under", FontCategory.EFFECTS) { addCombining(it, "\u0330") },
-        FontStyleDefinition("arrow_below", "Arrow Beneath", FontCategory.EFFECTS) { addCombining(it, "\u034E") },
-        FontStyleDefinition("x_below", "Cross Below", FontCategory.EFFECTS) { addCombining(it, "\u0353") },
-        FontStyleDefinition("ring_above", "Halo Ring", FontCategory.EFFECTS) { addCombining(it, "\u030A") },
-        FontStyleDefinition("upside_down", "Upside Down", FontCategory.EFFECTS, ::upsideDown),
-        FontStyleDefinition("mirrored", "Mirror Flip", FontCategory.EFFECTS, ::mirrored),
-        FontStyleDefinition("alternating_case", "aLtErNaTiNg", FontCategory.EFFECTS) { text ->
+        // Effects & Combining Overlays
+        FontStyleDefinition("strikethrough", "Strikethrough", FontCategory.EFFECTS, CompatibilityTier.EXPERIMENTAL) { addCombining(it, "\u0336") },
+        FontStyleDefinition("slash_through", "Diagonal Slash", FontCategory.EFFECTS, CompatibilityTier.EXPERIMENTAL) { addCombining(it, "\u0337") },
+        FontStyleDefinition("underline", "Clean Underline", FontCategory.EFFECTS, CompatibilityTier.EXPERIMENTAL) { addCombining(it, "\u0332") },
+        FontStyleDefinition("double_underline", "Double Underline", FontCategory.EFFECTS, CompatibilityTier.EXPERIMENTAL) { addCombining(it, "\u0333") },
+        FontStyleDefinition("overline", "Top Overline", FontCategory.EFFECTS, CompatibilityTier.EXPERIMENTAL) { addCombining(it, "\u0305") },
+        FontStyleDefinition("tilde_wave", "Wave Under", FontCategory.EFFECTS, CompatibilityTier.EXPERIMENTAL) { addCombining(it, "\u0330") },
+        FontStyleDefinition("arrow_below", "Arrow Beneath", FontCategory.EFFECTS, CompatibilityTier.EXPERIMENTAL) { addCombining(it, "\u034E") },
+        FontStyleDefinition("x_below", "Cross Below", FontCategory.EFFECTS, CompatibilityTier.EXPERIMENTAL) { addCombining(it, "\u0353") },
+        FontStyleDefinition("ring_above", "Halo Ring", FontCategory.EFFECTS, CompatibilityTier.EXPERIMENTAL) { addCombining(it, "\u030A") },
+        FontStyleDefinition("upside_down", "Upside Down", FontCategory.EFFECTS, CompatibilityTier.DECORATIVE, ::upsideDown),
+        FontStyleDefinition("mirrored", "Mirror Flip", FontCategory.EFFECTS, CompatibilityTier.DECORATIVE, ::mirrored),
+        FontStyleDefinition("alternating_case", "aLtErNaTiNg", FontCategory.EFFECTS, CompatibilityTier.UNIVERSAL) { text ->
             text.mapIndexed { idx, c -> if (idx % 2 == 0) c.lowercaseChar() else c.uppercaseChar() }.joinToString("")
         }
     )
@@ -423,6 +533,7 @@ object UnicodeFontEngine {
                 id = def.id,
                 name = def.name,
                 category = def.category,
+                compatibility = def.compatibility,
                 rendered = decorator.wrap(def.transform(text))
             )
         }

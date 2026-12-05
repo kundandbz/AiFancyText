@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.Button
@@ -58,11 +59,7 @@ import com.example.ui.components.WebsiteLinkCard
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.components.openWebsiteUrl
 import com.example.ui.components.shareFancyText
-import com.example.ui.theme.CrimsonDanger
-import com.example.ui.theme.DeepVioletContainer
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ElectricLavender
-import com.example.ui.theme.NeonViolet
+import com.example.ui.theme.ThemeMode
 import com.example.viewmodel.SavedSubTab
 import com.example.viewmodel.SavedViewModel
 import java.text.SimpleDateFormat
@@ -72,6 +69,8 @@ import java.util.Locale
 @Composable
 fun SavedScreen(
     viewModel: SavedViewModel,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onOpenPhraseInFonts: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -86,6 +85,7 @@ fun SavedScreen(
     val haptic = LocalHapticFeedback.current
     val shareTitle = stringResource(R.string.share_chooser_title)
     val websiteUrl = stringResource(R.string.website_url)
+    val scheme = MaterialTheme.colorScheme
 
     fun copyNow(content: String, label: String) {
         copyTextToClipboard(context, label, content)
@@ -107,7 +107,41 @@ fun SavedScreen(
             }
         )
 
-        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Appearance Switcher (Dark / Light / System)
+            StudioCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Contrast,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.theme_appearance_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.primary
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                StudioSegmentedBar(
+                    items = listOf(
+                        ThemeMode.DARK to stringResource(R.string.theme_mode_dark),
+                        ThemeMode.LIGHT to stringResource(R.string.theme_mode_light),
+                        ThemeMode.SYSTEM to stringResource(R.string.theme_mode_system)
+                    ),
+                    selected = themeMode,
+                    onSelect = onThemeModeChange,
+                    testTagPrefix = "appearance_mode"
+                )
+            }
+
             WebsiteLinkCard(
                 url = websiteUrl,
                 onOpen = {
@@ -121,11 +155,7 @@ fun SavedScreen(
                     onShowMessage("Copied $websiteUrl")
                 }
             )
-        }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
             StudioSegmentedBar(
                 items = listOf(
                     SavedSubTab.FAVORITES to stringResource(R.string.tab_favorites),
@@ -145,7 +175,7 @@ fun SavedScreen(
                 val typeFilters = listOf(
                     "ALL" to "All",
                     SavedItemType.FONT to "Fonts",
-                    SavedItemType.BIO to "AI Bios",
+                    SavedItemType.BIO to "Bios & Captions",
                     SavedItemType.GAMER_TAG to "Gamer",
                     SavedItemType.DISCORD to "Discord",
                     SavedItemType.SYMBOL_COMBO to "Combos"
@@ -160,8 +190,8 @@ fun SavedScreen(
                             onClick = { viewModel.selectTypeFilter(key) },
                             label = { Text(label) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NeonViolet,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                selectedContainerColor = scheme.primary,
+                                selectedLabelColor = scheme.onPrimary
                             )
                         )
                     }
@@ -198,7 +228,7 @@ fun SavedScreen(
                                     Text(
                                         text = "${item.title} • ${item.subtitle}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = ElectricLavender,
+                                        color = scheme.primary,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -208,7 +238,7 @@ fun SavedScreen(
                                             onClick = { copyNow(item.content, item.title) },
                                             modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
-                                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = ElectricCyan)
+                                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = scheme.secondary)
                                         }
                                         IconButton(
                                             onClick = { shareFancyText(context, item.content, shareTitle) },
@@ -223,7 +253,7 @@ fun SavedScreen(
                                             },
                                             modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
-                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = CrimsonDanger)
+                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = scheme.error)
                                         }
                                     }
                                 }
@@ -253,13 +283,13 @@ fun SavedScreen(
                                     Text(
                                         text = "Offline Font Preview Cache",
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = ElectricCyan
+                                        color = scheme.secondary
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = "${cachedPhrases.size} phrases • $totalCachedCount pre-rendered font previews stored locally in Room SQLite.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = scheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -282,7 +312,7 @@ fun SavedScreen(
                                         },
                                         modifier = Modifier.testTag("cache_clear_all_btn")
                                     ) {
-                                        Text("Clear Cache", color = CrimsonDanger)
+                                        Text("Clear Cache", color = scheme.error)
                                     }
                                 }
                             }
@@ -320,13 +350,13 @@ fun SavedScreen(
                                         Text(
                                             text = "${phrase.previewCount} styles • Cached ${formatShortTime(phrase.lastUpdated)}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = ElectricCyan
+                                            color = scheme.secondary
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
                                             text = phrase.sampleRendered,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = scheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -335,7 +365,10 @@ fun SavedScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Button(
                                             onClick = { onOpenPhraseInFonts(phrase.sourceText) },
-                                            colors = ButtonDefaults.buttonColors(containerColor = DeepVioletContainer),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = scheme.primaryContainer,
+                                                contentColor = scheme.onPrimaryContainer
+                                            ),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                         ) {
                                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -346,7 +379,7 @@ fun SavedScreen(
                                             onClick = { viewModel.deleteCachedPhrase(phrase.sourceText) },
                                             modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
-                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete cached phrase", tint = CrimsonDanger)
+                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete cached phrase", tint = scheme.error)
                                         }
                                     }
                                 }
@@ -380,7 +413,7 @@ fun SavedScreen(
                                 Text(
                                     text = "Recent Copies (${copyHistory.size})",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = ElectricLavender
+                                    color = scheme.primary
                                 )
                                 TextButton(
                                     onClick = {
@@ -389,7 +422,7 @@ fun SavedScreen(
                                     },
                                     modifier = Modifier.testTag("history_clear_btn")
                                 ) {
-                                    Text("Clear All", color = CrimsonDanger)
+                                    Text("Clear All", color = scheme.error)
                                 }
                             }
                         }
@@ -407,12 +440,20 @@ fun SavedScreen(
                                         Text(
                                             text = "${entry.sourceLabel} • ${formatShortTime(entry.copiedAt)}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = ElectricCyan
+                                            color = scheme.secondary
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
+                                        val isInvisibleOnly = entry.content.all {
+                                            it.isWhitespace() || it == '\u3164' || it == '\u2800' || it == '\u200B' || it == '\u2063'
+                                        }
                                         Text(
-                                            text = entry.content,
-                                            fontSize = 17.sp,
+                                            text = if (isInvisibleOnly) {
+                                                "[Invisible space • ${entry.content.codePointCount(0, entry.content.length)} chars — tap to copy]"
+                                            } else {
+                                                entry.content
+                                            },
+                                            fontSize = if (isInvisibleOnly) 14.sp else 17.sp,
+                                            color = if (isInvisibleOnly) scheme.onSurfaceVariant else scheme.onSurface,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -422,13 +463,13 @@ fun SavedScreen(
                                             onClick = { copyNow(entry.content, entry.sourceLabel) },
                                             modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
-                                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Re-copy", tint = ElectricCyan)
+                                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Re-copy", tint = scheme.secondary)
                                         }
                                         IconButton(
                                             onClick = { viewModel.deleteHistoryItem(entry.id) },
                                             modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
-                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = CrimsonDanger)
+                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = scheme.error)
                                         }
                                     }
                                 }

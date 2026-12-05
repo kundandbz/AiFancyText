@@ -92,7 +92,8 @@ class StudioRepository(
         subtitle: String,
         currentlySaved: Boolean
     ): Boolean = withContext(Dispatchers.IO) {
-        if (currentlySaved) {
+        val existsInDb = savedDao.countByContent(content) > 0
+        if (existsInDb) {
             savedDao.deleteByContent(content)
             false
         } else {

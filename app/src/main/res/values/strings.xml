@@ -28,6 +28,11 @@
     <string name="website_display_label">aifancytext.com</string>
     <string name="visit_website_title">Official Website</string>
     <string name="visit_website_action">Visit Site</string>
+    <string name="theme_appearance_title">Appearance</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_system">System</string>
+    <string name="theme_toggle_cd">Switch light or dark theme</string>
 
     <!-- Fonts & Glitch Screen -->
     <string name="fonts_title">AI Fancy Text</string>
@@ -42,8 +47,14 @@
     <string name="repeater_title">Text Repeater &amp; Flip</string>
 
     <!-- AI Bio Screen -->
-    <string name="ai_bio_title">AI Bio Studio</string>
-    <string name="ai_bio_subtitle">Craft scroll-stopping social bios</string>
+    <string name="ai_bio_title">Bio &amp; Caption</string>
+    <string name="ai_bio_subtitle">AI bios, line-break spacer &amp; fold preview</string>
+    <string name="mode_ai_bio">AI Bio</string>
+    <string name="mode_caption_spacer">Caption Spacer</string>
+    <string name="caption_input_placeholder">Write or paste your Instagram / TikTok caption with blank lines…</string>
+    <string name="caption_copy_btn">Copy with Clean Line Breaks</string>
+    <string name="fonts_safe_only">No-Tofu Safe</string>
+    <string name="fonts_search_placeholder">Filter font styles (e.g. cursive, bold, emoji)…</string>
     <string name="ai_bio_keywords_placeholder">Interests, role, or vibe (e.g. photographer, coffee, Tokyo)</string>
     <string name="ai_bio_generate_btn">Generate with AI</string>
     <string name="ai_bio_offline_btn">Use Offline Templates</string>
@@ -53,7 +64,7 @@
 
     <!-- Gamer & Discord Screen -->
     <string name="gamer_title">Gamer &amp; Discord</string>
-    <string name="gamer_subtitle">Pro tags, byte checker &amp; server tools</string>
+    <string name="gamer_subtitle">Mix &amp; match tags, byte checker &amp; server tools</string>
     <string name="tab_gamer_tags">Gamer Tags</string>
     <string name="tab_discord_styler">Discord</string>
     <string name="tab_timestamps">Timestamps</string>

@@ -7,6 +7,9 @@ import com.example.data.ai.GeneratedBioItem
 import com.example.data.ai.SocialPlatformSpec
 import com.example.data.local.SavedItemType
 import com.example.data.repository.StudioRepository
+import com.example.domain.CaptionAnalysis
+import com.example.domain.CaptionSpacerEngine
+import com.example.domain.UnicodeFontEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +19,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+enum class BioStudioMode {
+    AI_BIO,
+    CAPTION_SPACER
+}
 
 sealed interface AiBioGenerationState {
     data object Idle : AiBioGenerationState
@@ -28,6 +36,7 @@ sealed interface AiBioGenerationState {
 }
 
 data class AiBioUiState(
+    val studioMode: BioStudioMode = BioStudioMode.AI_BIO,
     val selectedPlatform: SocialPlatformSpec = AiContentRepository.socialPlatforms.first(),
     val selectedVibe: String = AiContentRepository.bioVibes.first(),
     val keywords: String = "",
@@ -37,8 +46,17 @@ data class AiBioUiState(
     val isOnline: Boolean = true,
     val generationState: AiBioGenerationState = AiBioGenerationState.Idle,
     val selectedBioIndex: Int = 0,
-    val editablePreviewBio: String = "✦ 𝗔𝗲𝘀𝘁𝗵𝗲𝘁𝗶𝗰 𝗖𝗿𝗲𝗮𝘁𝗼𝗿\n✧ ᴅɪɢɪᴛᴀʟ ᴀʀᴛ & ᴍɪᴅɴɪɢʜᴛ ᴠɪʙᴇs\n↳ New drops every Friday"
-)
+    val editablePreviewBio: String = "✦ 𝗔𝗲𝘀𝘁𝗵𝗲𝘁𝗶𝗰 𝗖𝗿𝗲𝗮𝘁𝗼𝗿\n✧ ᴅɪɢɪᴛᴀʟ ᴀʀᴛ & ᴍɪᴅɴɪɢʜᴛ ᴠɪʙᴇs\n↳ New drops every Friday",
+    // Caption Line-Break Spacer state
+    val captionDraft: String = "Stop letting Instagram squash your captions into a wall of text.\n\nKeep your opening hook punchy before the 125-char fold, then let every paragraph breathe cleanly.\n\nSave this workflow for your next post!\n\n#creator #instagramtips #aesthetic",
+    val captionPreviewExpanded: Boolean = false
+) {
+    val captionAnalysis: CaptionAnalysis
+        get() = CaptionSpacerEngine.analyze(captionDraft)
+
+    val formattedCaptionForClipboard: String
+        get() = CaptionSpacerEngine.formatForSocial(captionDraft)
+}
 
 class AiBioViewModel(
     private val aiRepository: AiContentRepository,
@@ -60,11 +78,15 @@ class AiBioViewModel(
         _uiState.update { it.copy(isOnline = aiRepository.isNetworkAvailable()) }
     }
 
+    fun selectStudioMode(mode: BioStudioMode) {
+        _uiState.update { it.copy(studioMode = mode) }
+    }
+
     fun selectPlatform(platform: SocialPlatformSpec) {
         _uiState.update {
             it.copy(
                 selectedPlatform = platform,
-                editablePreviewBio = it.editablePreviewBio.take(platform.charLimit)
+                editablePreviewBio = UnicodeFontEngine.takeCodePoints(it.editablePreviewBio, platform.charLimit)
             )
         }
     }
@@ -75,10 +97,6 @@ class AiBioViewModel(
 
     fun updateKeywords(value: String) {
         _uiState.update { it.copy(keywords = value) }
-    }
-
-    fun updateProfileHandle(value: String) {
-        _uiState.update { it.copy(profileHandle = value.take(28)) }
     }
 
     fun toggleEmojis(enabled: Boolean) {
@@ -100,6 +118,31 @@ class AiBioViewModel(
                 editablePreviewBio = bio.bioText
             )
         }
+    }
+
+    // Caption Spacer actions
+    fun updateCaptionDraft(value: String) {
+        _uiState.update { it.copy(captionDraft = value) }
+    }
+
+    fun styleCaptionHook(styleId: String) {
+        _uiState.update { state ->
+            state.copy(captionDraft = CaptionSpacerEngine.styleOpeningHook(state.captionDraft, styleId))
+        }
+    }
+
+    fun appendCaptionDivider(divider: String) {
+        _uiState.update { state ->
+            state.copy(captionDraft = CaptionSpacerEngine.appendCleanDivider(state.captionDraft, divider))
+        }
+    }
+
+    fun toggleCaptionPreviewExpanded() {
+        _uiState.update { it.copy(captionPreviewExpanded = !it.captionPreviewExpanded) }
+    }
+
+    fun clearCaptionDraft() {
+        _uiState.update { it.copy(captionDraft = "") }
     }
 
     fun generateWithAi() {
@@ -176,20 +219,24 @@ class AiBioViewModel(
         }
     }
 
-    fun recordCopy(content: String) {
+    fun recordCopy(content: String, sourceLabel: String = "${_uiState.value.selectedPlatform.name} Bio") {
         viewModelScope.launch {
-            studioRepository.recordCopy(content, "${_uiState.value.selectedPlatform.name} Bio")
+            studioRepository.recordCopy(content, sourceLabel)
         }
     }
 
-    fun toggleFavorite(content: String, title: String) {
+    fun toggleFavorite(
+        content: String,
+        title: String,
+        subtitle: String = "${_uiState.value.selectedPlatform.name} • ${_uiState.value.selectedVibe}"
+    ) {
         viewModelScope.launch {
             val isSaved = savedContents.value.contains(content)
             studioRepository.toggleFavorite(
                 itemType = SavedItemType.BIO,
                 title = title,
                 content = content,
-                subtitle = "${_uiState.value.selectedPlatform.name} • ${_uiState.value.selectedVibe}",
+                subtitle = subtitle,
                 currentlySaved = isSaved
             )
         }

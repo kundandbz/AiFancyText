@@ -30,6 +30,8 @@ data class FontsUiState(
     val subMode: FontsSubMode = FontsSubMode.FONTS,
     val selectedCategory: FontCategory = FontCategory.ALL,
     val selectedDecorator: TextDecorator = UnicodeFontEngine.decorators.first(),
+    val onlySafeFonts: Boolean = false,
+    val styleSearchQuery: String = "",
     val renderedStyles: List<RenderedFontStyle> = UnicodeFontEngine.renderAll("AI Fancy Text"),
     val isCurrentPhraseCached: Boolean = true,
     val loadedFromOfflineCache: Boolean = false,
@@ -44,10 +46,17 @@ data class FontsUiState(
     val repeatNewLine: Boolean = true
 ) {
     val filteredStyles: List<RenderedFontStyle>
-        get() = if (selectedCategory == FontCategory.ALL) {
-            renderedStyles
-        } else {
-            renderedStyles.filter { it.category == selectedCategory }
+        get() {
+            val q = styleSearchQuery.trim()
+            return renderedStyles.filter { style ->
+                val catMatch = selectedCategory == FontCategory.ALL || style.category == selectedCategory
+                val safeMatch = !onlySafeFonts || style.compatibility.isSafeDefault
+                val queryMatch = q.isEmpty() ||
+                    style.name.contains(q, ignoreCase = true) ||
+                    style.category.label.contains(q, ignoreCase = true) ||
+                    style.compatibility.label.contains(q, ignoreCase = true)
+                catMatch && safeMatch && queryMatch
+            }
         }
 
     val repeatedPreview: String
@@ -97,13 +106,14 @@ class FontsViewModel(
             current.zalgoDown,
             current.zalgoSeed
         )
+        val willScheduleCache = newText.trim().length >= 2
         _uiState.update {
             it.copy(
                 inputText = newText,
                 renderedStyles = styles,
                 zalgoOutput = zalgo,
                 loadedFromOfflineCache = false,
-                isCurrentPhraseCached = false
+                isCurrentPhraseCached = !willScheduleCache
             )
         }
         scheduleOfflineCache(newText)
@@ -121,6 +131,7 @@ class FontsViewModel(
                         id = def.id,
                         name = def.name,
                         category = def.category,
+                        compatibility = def.compatibility,
                         rendered = hit?.renderedText ?: def.transform(phrase)
                     )
                 }
@@ -154,6 +165,14 @@ class FontsViewModel(
 
     fun onCategorySelect(category: FontCategory) {
         _uiState.update { it.copy(selectedCategory = category) }
+    }
+
+    fun onToggleSafeFontsOnly() {
+        _uiState.update { it.copy(onlySafeFonts = !it.onlySafeFonts) }
+    }
+
+    fun onStyleSearchChange(query: String) {
+        _uiState.update { it.copy(styleSearchQuery = query) }
     }
 
     fun onDecoratorSelect(decorator: TextDecorator) {

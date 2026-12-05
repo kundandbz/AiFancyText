@@ -9,6 +9,7 @@ import com.example.data.repository.StudioRepository
 import com.example.domain.ByteCheckResult
 import com.example.domain.DiscordStyledItem
 import com.example.domain.DiscordTimestampItem
+import com.example.domain.DuoGamerPair
 import com.example.domain.GamePlatformSpec
 import com.example.domain.GamerDiscordEngine
 import com.example.domain.StyledGamerTag
@@ -46,9 +47,18 @@ data class GamerDiscordUiState(
     // Gamer tags state
     val nicknameInput: String = "ShadowX",
     val clanTagInput: String = "",
+    val riotTagInput: String = "",
     val selectedGame: GamePlatformSpec = GamerDiscordEngine.gamePlatforms.first(),
     val includeVBadge: Boolean = true,
     val selectedVBadge: String = GamerDiscordEngine.vBadges.first(),
+    val onlyFitsGameLimit: Boolean = false,
+    // Custom Manual Mix & Match Builder state
+    val customLeftDecor: String = "メ",
+    val customRightSuffix: String = "ツ",
+    val customFontId: String = "small_caps",
+    // Duo Matching Names state
+    val showDuoBuilder: Boolean = false,
+    val duoPartnerInput: String = "Luna",
     val generatedTags: List<StyledGamerTag> = GamerDiscordEngine.generateGamerTags("ShadowX", "", true, "Ⓥ"),
     val aiAliasState: AiAliasState = AiAliasState.Idle,
     // Discord styler state
@@ -62,8 +72,38 @@ data class GamerDiscordUiState(
     val targetEpochSeconds: Long = System.currentTimeMillis() / 1000L + 3600L,
     val nowEpochSeconds: Long = System.currentTimeMillis() / 1000L
 ) {
-    val activePreviewNameForByteCheck: String
-        get() = generatedTags.firstOrNull()?.tag ?: nicknameInput
+    val customMixTag: String
+        get() = GamerDiscordEngine.buildCustomMixTag(
+            leftDecor = customLeftDecor,
+            fontId = customFontId,
+            rawName = nicknameInput,
+            clanTag = clanTagInput,
+            rightSuffix = customRightSuffix,
+            includeVBadge = includeVBadge,
+            vBadgeSymbol = selectedVBadge,
+            riotTag = if (selectedGame.id == "valorant") riotTagInput else ""
+        )
+
+    val customMixByteCheck: ByteCheckResult
+        get() {
+            // For Valorant, Riot ID limit applies to the name portion before #TAG
+            val checkTarget = if (selectedGame.id == "valorant" && riotTagInput.isNotBlank()) {
+                customMixTag.substringBefore(" #")
+            } else {
+                customMixTag
+            }
+            return GamerDiscordEngine.checkBytes(checkTarget, selectedGame)
+        }
+
+    val filteredTags: List<StyledGamerTag>
+        get() = if (!onlyFitsGameLimit) {
+            generatedTags
+        } else {
+            generatedTags.filter { GamerDiscordEngine.checkBytes(it.tag, selectedGame).isValid }
+        }
+
+    val duoPairs: List<DuoGamerPair>
+        get() = GamerDiscordEngine.generateDuoPairs(nicknameInput, duoPartnerInput)
 
     val inputByteCheck: ByteCheckResult
         get() = GamerDiscordEngine.checkBytes(nicknameInput, selectedGame)
@@ -124,8 +164,36 @@ class GamerDiscordViewModel(
         }
     }
 
+    fun updateRiotTag(value: String) {
+        _uiState.update { it.copy(riotTagInput = value.filter { ch -> ch.isLetterOrDigit() }.take(5)) }
+    }
+
     fun selectGame(game: GamePlatformSpec) {
         _uiState.update { it.copy(selectedGame = game) }
+    }
+
+    fun toggleOnlyFitsGameLimit() {
+        _uiState.update { it.copy(onlyFitsGameLimit = !it.onlyFitsGameLimit) }
+    }
+
+    fun selectCustomLeftDecor(decor: String) {
+        _uiState.update { it.copy(customLeftDecor = decor) }
+    }
+
+    fun selectCustomRightSuffix(suffix: String) {
+        _uiState.update { it.copy(customRightSuffix = suffix) }
+    }
+
+    fun selectCustomFont(fontId: String) {
+        _uiState.update { it.copy(customFontId = fontId) }
+    }
+
+    fun toggleDuoBuilder() {
+        _uiState.update { it.copy(showDuoBuilder = !it.showDuoBuilder) }
+    }
+
+    fun updateDuoPartner(value: String) {
+        _uiState.update { it.copy(duoPartnerInput = value) }
     }
 
     fun toggleVBadge(enabled: Boolean) {
@@ -227,8 +295,19 @@ class GamerDiscordViewModel(
     fun wrapDiscordMarkdown(prefix: String, suffix: String) {
         _uiState.update { state ->
             val draft = state.discordMessageDraft
-            val addition = if (draft.isBlank()) "${prefix}text${suffix}" else "$draft $prefix$suffix"
-            state.copy(discordMessageDraft = addition)
+            val isBlockPrefix = suffix.isEmpty() && (prefix.startsWith("#") || prefix.startsWith(">"))
+            val sampleText = when {
+                prefix.startsWith("#") -> "Heading"
+                prefix.startsWith(">") -> "Quote"
+                else -> "text"
+            }
+            val token = "$prefix$sampleText$suffix"
+            val updated = when {
+                draft.isBlank() -> token
+                isBlockPrefix -> "${draft.trimEnd()}\n$token"
+                else -> "$draft $token"
+            }
+            state.copy(discordMessageDraft = updated)
         }
     }
 
